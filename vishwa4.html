@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Code Learning Assistant</title>
+  <link href="https://cdn.jsdelivr.net/pygments/3.8.0/styles/tokyo-night-dark.css" rel="stylesheet"/>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #6b73ff, #000dff);
+      color: #e0e6f8;
+      margin: 0; padding: 0;
+      min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    header {
+      padding: 24px;
+      font-size: 2.5rem;
+      font-weight: 700;
+      letter-spacing: 1.8px;
+      user-select: none;
+      text-shadow: 0 0 12px #2d64ff;
+    }
+    main {
+      background: #1c2140cc;
+      width: 90vw;
+      max-width: 1000px;
+      border-radius: 24px;
+      padding: 32px;
+      box-shadow: 0 10px 30px rgb(0 0 100 / 0.8);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      user-select: none;
+    }
+    textarea {
+      width: 100%;
+      height: 280px;
+      border-radius: 14px;
+      border: none;
+      padding: 12px 18px;
+      font-family: 'Fira Code', monospace, monospace;
+      font-size: 16px;
+      background: #15182fdd;
+      color: #aeafff;
+      line-height: 1.4;
+      box-shadow: inset 0 0 8px #2D64FFAA;
+      resize: vertical;
+      transition: box-shadow 0.3s ease;
+    }
+    textarea:focus {
+      outline: none;
+      box-shadow: 0 0 14px 3px #4C82FFAA;
+    }
+    button {
+      width: 160px;
+      font-weight: 700;
+      font-size: 1.1rem;
+      padding: 14px 20px;
+      border-radius: 18px;
+      background: linear-gradient(45deg, #4c69ff, #60b9ff);
+      border: none;
+      color: white;
+      cursor: pointer;
+      align-self: flex-start;
+      box-shadow: 0 6px 16px #487aff9e;
+      transition: background 0.3s ease;
+    }
+    button:hover {
+      background: linear-gradient(45deg, #3a52cc, #4ba8ff);
+    }
+    #output, #errors, #exercises {
+      background: #111a4d;
+      border-radius: 18px;
+      padding: 14px 18px;
+      min-height: 120px;
+      box-shadow: 0 0 16px #3f5bbf99;
+      overflow-y: auto;
+      font-family: 'Fira Code', monospace, monospace;
+      font-size: 14px;
+      color: #c0d9ff;
+      user-select: text;
+      white-space: pre-wrap;
+    }
+    #errors {
+      color: #ff6e92;
+      min-height: 100px;
+      font-weight: 700;
+    }
+    h3 {
+      margin: 8px 0 6px;
+      color: #81a1c1cc;
+      font-weight: 700;
+    }
+  </style>
+  <script defer src="https://pyscript.net/latest/pyscript.js"></script>
+</head>
+<body>
+  <header>Code Learning Assistant</header>
+  <main>
+    <textarea id="codeInput" placeholder="# Write Python code here. Click 'Analyze & Run' to see results."></textarea>
+    <button id="analyzeBtn">Analyze & Run</button>
+    <div>
+      <h3>Code Output:</h3>
+      <div id="output"></div>
+    </div>
+    <div>
+      <h3>Error / Suggestions:</h3>
+      <div id="errors"></div>
+    </div>
+    <div>
+      <h3>Exercise Suggestions:</h3>
+      <div id="exercises"></div>
+    </div>
+
+    <py-script output="output" id="pyRunner" style="display:none;">
+import sys
+import io
+
+def execute_code(code):
+    buffer = io.StringIO()
+    try:
+        sys.stdout = buffer
+        exec(code, {})
+        return buffer.getvalue()
+    except Exception as e:
+        return f"RuntimeError: {e}"
+    finally:
+        sys.stdout = sys._stdout_
+    </py-script>
+  </main>
+
+<script>
+document.getElementById('analyzeBtn').addEventListener('click', async () => {
+    const codeText = document.getElementById('codeInput').value.trim();
+    const errorsDiv = document.getElementById('errors');
+    const exercisesDiv = document.getElementById('exercises');
+    const outputDiv = document.getElementById('output');
+    
+    errorsDiv.textContent = 'Analyzing code...';
+    exercisesDiv.textContent = '';
+    outputDiv.textContent = '';
+    
+    if(!codeText) {
+        errorsDiv.textContent = 'Please input some Python code above.';
+        return;
+    }
+
+    try {
+        // Call backend API for code analysis
+        const response = await fetch('/analyze', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({code: codeText})
+        });
+        const result = await response.json();
+
+        if(result.status === 'success'){
+            errorsDiv.textContent = result.message;
+            // Run code via PyScript for real output
+            const pyRunner = document.querySelector('py-script');
+            pyRunner.remove();
+            const newPyScript = document.createElement('py-script');
+            newPyScript.setAttribute('output', 'output');
+            newPyScript.setAttribute('id', 'pyRunner');
+            newPyScript.style.display = 'none';
+            newPyScript.textContent = `
+import sys
+import io
+buffer = io.StringIO()
+try:
+    sys.stdout = buffer
+    exec("""${codeText.replace(/\\/g, "\\\\").replace(/'''/g, "\\'\\'\\'")}""")
+except Exception as e:
+    print('RuntimeError:', e)
+finally:
+    sys.stdout = sys._stdout_
+print(buffer.getvalue())
+`;
+            document.querySelector('main').appendChild(newPyScript);
+
+            // Show exercises
+            let exHtml = '';
+            for(let ex of result.exercises){
+                exHtml += '• ' + ex + '\\n';
+            }
+            exercisesDiv.textContent = exHtml.trim();
+        } else {
+            let errMsg = '';
+            if(result.error_type === 'SyntaxError') {
+                errMsg = SyntaxError on line ${result.line}: ${result.message}\\n${result.text};
+            } else {
+                errMsg = result.message + '\\n' + (result.traceback || '');
+            }
+            errorsDiv.textContent = errMsg;
+            outputDiv.textContent = '';
+            exercisesDiv.textContent = '';
+        }
+    } catch(e) {
+        errorsDiv.textContent = 'Error communicating with server. Please try again.';
+        outputDiv.textContent = '';
+        exercisesDiv.textContent = '';
+    }
+});
+</script>
+</body>
+</html>
